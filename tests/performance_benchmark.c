@@ -12,14 +12,14 @@
 #define COLUMN_COUNT 10
 #define PAGE_SIZE 1000
 
-static char name_pool[10000][32];
+static char name_pool[1000000][32];
 static char cat_pool[100][32];
 static char r_pool[10][32];
 static int pool_initialized = 0;
 
 static void init_string_pool(void) {
     if (!pool_initialized) {
-        for (int i = 0; i < 10000; i++) sprintf(name_pool[i], "Name-%d", i);
+        for (int i = 0; i < 1000000; i++) sprintf(name_pool[i], "Name-%d", i);
         for (int i = 0; i < 100; i++) sprintf(cat_pool[i], "Cat-%d", i);
         for (int i = 0; i < 10; i++) sprintf(r_pool[i], "R-%d", i);
         pool_initialized = 1;
@@ -40,7 +40,7 @@ typedef struct {
 static cxlsb_cell_data_t create_cell(int row, int col) {
     switch (col) {
         case 0:
-            return cxlsb_cell_text(name_pool[row % 10000]);
+            return cxlsb_cell_text(name_pool[row]);
         case 1:
             return cxlsb_cell_text(cat_pool[row % 100]);
         case 2:
@@ -65,9 +65,9 @@ static cxlsb_cell_data_t create_cell(int row, int col) {
 }
 
 static cxlsb_cell_data_t batch_supplier(int row, int col, void* ud) {
-    batch_data_t* data = (batch_data_t*)ud;
-    int actual_row = data->offset + row;
-    return create_cell(actual_row, col);
+    /* write_rows 传入的 row 已是绝对行号，不能再叠加 offset。 */
+    (void)ud;
+    return create_cell(row, col);
 }
 
 static cxlsb_cell_data_t stream_supplier(int row, int col, void* ud) {
