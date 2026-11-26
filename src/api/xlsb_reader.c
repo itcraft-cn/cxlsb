@@ -199,8 +199,7 @@ cxlsb_reader_t* cxlsb_reader_create(const char* path) {
                                 if (cxlsb_buffer_reader_read_bytes(sst_stream, utf16_buf, utf16_len) == CXLSB_OK) {
                                     char* str = cxlsb_utf16le_to_utf8(utf16_buf, utf16_len);
                                     if (str != NULL) {
-                                        cxlsb_sst_table_add_string(reader->sst, str);
-                                        free(str);
+                                        cxlsb_sst_table_append_owned(reader->sst, str);
                                     }
                                 }
                                 free(utf16_buf);

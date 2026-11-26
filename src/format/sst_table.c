@@ -28,6 +28,7 @@ cxlsb_sst_table_t* cxlsb_sst_table_create(uint32_t initial_capacity) {
     table->capacity = initial_capacity;
     table->count = 0;
     table->total_ref_count = 0;
+    table->hash_valid = 1;
     return table;
 }
 
@@ -67,24 +68,15 @@ static uint32_t sst_table_lookup(const cxlsb_sst_table_t* table, uint32_t hash,
     return SST_EMPTY_SLOT;
 }
 
-static cxlsb_error_t sst_table_expand(cxlsb_sst_table_t* table) {
-    uint32_t new_capacity = table->capacity * 2;
-    cxlsb_sst_entry_t* new_entries = (cxlsb_sst_entry_t*)malloc(
-        sizeof(cxlsb_sst_entry_t) * new_capacity);
-    uint32_t* new_hash = (uint32_t*)malloc(sizeof(uint32_t) * new_capacity * 2);
-    if (new_entries == NULL || new_hash == NULL) {
-        free(new_entries);
-        free(new_hash);
-        return CXLSB_ERR_NO_MEMORY;
-    }
+/* 重建全部哈希索引；扩容改变取模基数时必须调用。 */
+static cxlsb_error_t sst_table_rebuild_hash(cxlsb_sst_table_t* table) {
+    uint32_t slots = table->capacity * 2;
+    uint32_t* new_hash = (uint32_t*)malloc(sizeof(uint32_t) * slots);
+    if (new_hash == NULL) return CXLSB_ERR_NO_MEMORY;
+    memset(new_hash, 0xFF, sizeof(uint32_t) * slots);
 
-    memcpy(new_entries, table->entries, sizeof(cxlsb_sst_entry_t) * table->count);
-    memset(new_hash, 0xFF, sizeof(uint32_t) * new_capacity * 2);
-
-    /* 扩容改变取模基数，必须重建全部索引。 */
     for (uint32_t i = 0; i < table->count; i++) {
-        uint32_t slots = new_capacity * 2;
-        uint32_t slot = new_entries[i].hash % slots;
+        uint32_t slot = table->entries[i].hash % slots;
         while (new_hash[slot] != SST_EMPTY_SLOT) {
             slot++;
             if (slot == slots) slot = 0;
@@ -92,16 +84,55 @@ static cxlsb_error_t sst_table_expand(cxlsb_sst_table_t* table) {
         new_hash[slot] = i;
     }
 
-    free(table->entries);
     free(table->hash_to_index);
-    table->entries = new_entries;
     table->hash_to_index = new_hash;
+    table->hash_valid = 1;
+    return CXLSB_OK;
+}
+
+static cxlsb_error_t sst_table_ensure_hash(cxlsb_sst_table_t* table) {
+    return table->hash_valid ? CXLSB_OK : sst_table_rebuild_hash(table);
+}
+
+/* 只扩容存储，不建哈希；读路径加载 SST 时避免为每个字符串建索引。 */
+static cxlsb_error_t sst_table_grow_storage(cxlsb_sst_table_t* table) {
+    uint32_t new_capacity = table->capacity * 2;
+    cxlsb_sst_entry_t* new_entries = (cxlsb_sst_entry_t*)realloc(
+        table->entries, sizeof(cxlsb_sst_entry_t) * new_capacity);
+    if (new_entries == NULL) return CXLSB_ERR_NO_MEMORY;
+    table->entries = new_entries;
     table->capacity = new_capacity;
+    table->hash_valid = 0;
+    return CXLSB_OK;
+}
+
+static cxlsb_error_t sst_table_expand(cxlsb_sst_table_t* table) {
+    cxlsb_error_t err = sst_table_grow_storage(table);
+    if (err != CXLSB_OK) return err;
+    return sst_table_rebuild_hash(table);
+}
+
+/* 读取路径：直接接管字符串所有权，不建哈希。 */
+cxlsb_error_t cxlsb_sst_table_append_owned(cxlsb_sst_table_t* table, char* str) {
+    if (table->count >= table->capacity) {
+        cxlsb_error_t err = sst_table_grow_storage(table);
+        if (err != CXLSB_OK) { free(str); return err; }
+    }
+    uint32_t index = table->count;
+    table->entries[index].string = str;
+    table->entries[index].hash = 0;
+    table->entries[index].count = 1;
+    table->count++;
+    table->total_ref_count++;
+    table->hash_valid = 0;
     return CXLSB_OK;
 }
 
 uint32_t cxlsb_sst_table_add_string(cxlsb_sst_table_t* table, const char* str) {
     if (str == NULL) return 0;
+
+    cxlsb_error_t hash_err = sst_table_ensure_hash(table);
+    if (hash_err != CXLSB_OK) return 0;
 
     uint32_t hash = hash_string(str);
     int found = 0;
@@ -142,6 +173,7 @@ const char* cxlsb_sst_table_get_string(cxlsb_sst_table_t* table, uint32_t index)
 
 int cxlsb_sst_table_find_string(cxlsb_sst_table_t* table, const char* str) {
     if (str == NULL) return -1;
+    if (sst_table_ensure_hash(table) != CXLSB_OK) return -1;
     int found = 0;
     uint32_t index = sst_table_lookup(table, hash_string(str), str, &found);
     return found ? (int)index : -1;
@@ -236,8 +268,8 @@ cxlsb_error_t cxlsb_sst_table_load(cxlsb_sst_table_t* table, const uint8_t* data
                     }
                 }
                 utf8_buf[utf8_len] = '\0';
-                cxlsb_sst_table_add_string(table, (char*)utf8_buf);
-                free(utf8_buf);
+                cxlsb_error_t append_err = cxlsb_sst_table_append_owned(table, (char*)utf8_buf);
+                if (append_err != CXLSB_OK) return append_err;
             }
             pos += str_len * 2;
         } else {
