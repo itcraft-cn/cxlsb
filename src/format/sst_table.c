@@ -42,15 +42,58 @@ void cxlsb_sst_table_destroy(cxlsb_sst_table_t* table) {
     }
 }
 
+#define SST_EMPTY_SLOT 0xFFFFFFFFu
+
+/* 线性探测查找：命中返回条目下标，未命中返回空槽位置（out_found=false）。 */
+static uint32_t sst_table_lookup(const cxlsb_sst_table_t* table, uint32_t hash,
+                                 const char* str, int* out_found) {
+    uint32_t slots = table->capacity * 2;
+    uint32_t slot = hash % slots;
+    for (uint32_t probe = 0; probe < slots; probe++) {
+        uint32_t index = table->hash_to_index[slot];
+        if (index == SST_EMPTY_SLOT) {
+            *out_found = 0;
+            return slot;
+        }
+        if (table->entries[index].hash == hash &&
+            strcmp(table->entries[index].string, str) == 0) {
+            *out_found = 1;
+            return index;
+        }
+        slot++;
+        if (slot == slots) slot = 0;
+    }
+    *out_found = 0;
+    return SST_EMPTY_SLOT;
+}
+
 static cxlsb_error_t sst_table_expand(cxlsb_sst_table_t* table) {
     uint32_t new_capacity = table->capacity * 2;
-    cxlsb_sst_entry_t* new_entries = (cxlsb_sst_entry_t*)realloc(table->entries, sizeof(cxlsb_sst_entry_t) * new_capacity);
-    if (new_entries == NULL) return CXLSB_ERR_NO_MEMORY;
-    
-    uint32_t* new_hash = (uint32_t*)realloc(table->hash_to_index, sizeof(uint32_t) * new_capacity * 2);
-    if (new_hash == NULL) { table->entries = new_entries; return CXLSB_ERR_NO_MEMORY; }
-    
-    memset(new_hash + table->capacity * 2, 0xFF, sizeof(uint32_t) * (new_capacity - table->capacity) * 2);
+    cxlsb_sst_entry_t* new_entries = (cxlsb_sst_entry_t*)malloc(
+        sizeof(cxlsb_sst_entry_t) * new_capacity);
+    uint32_t* new_hash = (uint32_t*)malloc(sizeof(uint32_t) * new_capacity * 2);
+    if (new_entries == NULL || new_hash == NULL) {
+        free(new_entries);
+        free(new_hash);
+        return CXLSB_ERR_NO_MEMORY;
+    }
+
+    memcpy(new_entries, table->entries, sizeof(cxlsb_sst_entry_t) * table->count);
+    memset(new_hash, 0xFF, sizeof(uint32_t) * new_capacity * 2);
+
+    /* 扩容改变取模基数，必须重建全部索引。 */
+    for (uint32_t i = 0; i < table->count; i++) {
+        uint32_t slots = new_capacity * 2;
+        uint32_t slot = new_entries[i].hash % slots;
+        while (new_hash[slot] != SST_EMPTY_SLOT) {
+            slot++;
+            if (slot == slots) slot = 0;
+        }
+        new_hash[slot] = i;
+    }
+
+    free(table->entries);
+    free(table->hash_to_index);
     table->entries = new_entries;
     table->hash_to_index = new_hash;
     table->capacity = new_capacity;
@@ -59,29 +102,34 @@ static cxlsb_error_t sst_table_expand(cxlsb_sst_table_t* table) {
 
 uint32_t cxlsb_sst_table_add_string(cxlsb_sst_table_t* table, const char* str) {
     if (str == NULL) return 0;
-    
+
     uint32_t hash = hash_string(str);
-    uint32_t hash_slot = hash % (table->capacity * 2);
-    uint32_t existing_index = table->hash_to_index[hash_slot];
-    
-    if (existing_index != 0xFFFFFFFF && strcmp(table->entries[existing_index].string, str) == 0) {
-        table->entries[existing_index].count++;
+    int found = 0;
+    uint32_t slot = sst_table_lookup(table, hash, str, &found);
+    if (found) {
+        table->entries[slot].count++;
         table->total_ref_count++;
-        return existing_index;
+        return slot;
     }
-    
+
     if (table->count >= table->capacity) {
         if (sst_table_expand(table) != CXLSB_OK) return 0;
-        hash_slot = hash % (table->capacity * 2);
+        slot = sst_table_lookup(table, hash, str, &found);
+        if (found) {
+            table->entries[slot].count++;
+            table->total_ref_count++;
+            return slot;
+        }
     }
-    
+
+    char* copy = strdup(str);
+    if (copy == NULL) return 0;
+
     uint32_t new_index = table->count;
-    table->entries[new_index].string = strdup(str);
-    if (table->entries[new_index].string == NULL) return 0;
-    
+    table->entries[new_index].string = copy;
     table->entries[new_index].hash = hash;
     table->entries[new_index].count = 1;
-    table->hash_to_index[hash_slot] = new_index;
+    table->hash_to_index[slot] = new_index;
     table->count++;
     table->total_ref_count++;
     return new_index;
@@ -94,13 +142,9 @@ const char* cxlsb_sst_table_get_string(cxlsb_sst_table_t* table, uint32_t index)
 
 int cxlsb_sst_table_find_string(cxlsb_sst_table_t* table, const char* str) {
     if (str == NULL) return -1;
-    uint32_t hash = hash_string(str);
-    uint32_t hash_slot = hash % (table->capacity * 2);
-    uint32_t existing_index = table->hash_to_index[hash_slot];
-    if (existing_index != 0xFFFFFFFF && strcmp(table->entries[existing_index].string, str) == 0) {
-        return existing_index;
-    }
-    return -1;
+    int found = 0;
+    uint32_t index = sst_table_lookup(table, hash_string(str), str, &found);
+    return found ? (int)index : -1;
 }
 
 uint32_t cxlsb_sst_table_get_count(cxlsb_sst_table_t* table) { return table->count; }
