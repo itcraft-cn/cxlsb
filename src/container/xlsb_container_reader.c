@@ -47,6 +47,8 @@ cxlsb_error_t cxlsb_container_reader_get_entry(cxlsb_container_reader_t* reader,
                                                 size_t* out_length) {
     if (reader == NULL || name == NULL || out_data == NULL || out_length == NULL) 
         return CXLSB_ERR_NULL_PTR;
+    *out_data = NULL;
+    *out_length = 0;
     if (!reader->is_open || reader->zip_handle == NULL) return CXLSB_ERR_ZIP_OPEN_FAILED;
     
     int64_t index = zip_name_locate(reader->zip_handle, name, 0);
@@ -55,21 +57,23 @@ cxlsb_error_t cxlsb_container_reader_get_entry(cxlsb_container_reader_t* reader,
     struct zip_stat st;
     if (zip_stat_index(reader->zip_handle, index, 0, &st) != 0) return CXLSB_ERR_ZIP_READ_FAILED;
     
-    *out_length = st.size;
-    *out_data = (uint8_t*)malloc(st.size);
-    if (*out_data == NULL) return CXLSB_ERR_NO_MEMORY;
+    size_t alloc_size = (size_t)st.size;
+    /* malloc(0) 可能返回 NULL，空条目按 1 字节分配，避免误报 OOM。 */
+    uint8_t* data = (uint8_t*)malloc(alloc_size == 0 ? 1 : alloc_size);
+    if (data == NULL) return CXLSB_ERR_NO_MEMORY;
     
     zip_file_t* file = zip_fopen_index(reader->zip_handle, index, 0);
-    if (file == NULL) { free(*out_data); *out_data = NULL; return CXLSB_ERR_ZIP_READ_FAILED; }
+    if (file == NULL) { free(data); return CXLSB_ERR_ZIP_READ_FAILED; }
     
-    zip_int64_t bytes_read = zip_fread(file, *out_data, st.size);
+    zip_int64_t bytes_read = zip_fread(file, data, st.size);
     zip_fclose(file);
     
-    if (bytes_read != (zip_int64_t)st.size) {
-        free(*out_data);
-        *out_data = NULL;
+    if (bytes_read < 0 || (zip_uint64_t)bytes_read != st.size) {
+        free(data);
         return CXLSB_ERR_ZIP_READ_FAILED;
     }
+    *out_data = data;
+    *out_length = alloc_size;
     return CXLSB_OK;
 }
 
@@ -80,11 +84,12 @@ cxlsb_buffer_reader_t* cxlsb_container_reader_get_sheet_stream(
     char name[64];
     snprintf(name, sizeof(name), "xl/worksheets/sheet%d.bin", sheet_index + 1);
     
-    size_t length;
+    size_t length = 0;
     uint8_t* data = NULL;
     if (cxlsb_container_reader_get_entry(reader, name, &data, &length) != CXLSB_OK) return NULL;
     
-    return cxlsb_buffer_reader_create(data, length);
+    /* create_owned 失败时会释放 data，成功则由 reader 负责释放。 */
+    return cxlsb_buffer_reader_create_owned(data, length);
 }
 
 bool cxlsb_container_reader_has_sst(cxlsb_container_reader_t* reader) {
@@ -94,11 +99,11 @@ bool cxlsb_container_reader_has_sst(cxlsb_container_reader_t* reader) {
 cxlsb_buffer_reader_t* cxlsb_container_reader_get_sst_stream(cxlsb_container_reader_t* reader) {
     if (reader == NULL) return NULL;
     
-    size_t length;
+    size_t length = 0;
     uint8_t* data = NULL;
     if (cxlsb_container_reader_get_entry(reader, "xl/sharedStrings.bin", &data, &length) != CXLSB_OK)
         return NULL;
-    return cxlsb_buffer_reader_create(data, length);
+    return cxlsb_buffer_reader_create_owned(data, length);
 }
 
 uint32_t cxlsb_container_reader_get_sheet_count(cxlsb_container_reader_t* reader) {

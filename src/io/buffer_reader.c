@@ -15,12 +15,26 @@ cxlsb_buffer_reader_t* cxlsb_buffer_reader_create(const uint8_t* buffer, size_t 
     reader->buffer = buffer;
     reader->length = length;
     reader->position = 0;
+    reader->owns_buffer = false;
     
+    return reader;
+}
+
+cxlsb_buffer_reader_t* cxlsb_buffer_reader_create_owned(uint8_t* buffer, size_t length) {
+    cxlsb_buffer_reader_t* reader = cxlsb_buffer_reader_create(buffer, length);
+    if (reader == NULL) {
+        free(buffer);
+        return NULL;
+    }
+    reader->owns_buffer = true;
     return reader;
 }
 
 void cxlsb_buffer_reader_destroy(cxlsb_buffer_reader_t* reader) {
     if (reader != NULL) {
+        if (reader->owns_buffer) {
+            free((void*)reader->buffer);
+        }
         free(reader);
     }
 }
@@ -93,7 +107,7 @@ cxlsb_error_t cxlsb_buffer_reader_read_bytes(cxlsb_buffer_reader_t* reader,
         return CXLSB_ERR_NULL_PTR;
     }
     
-    if (reader->position + length > reader->length) {
+    if (length > reader->length - reader->position) {
         return CXLSB_ERR_BUFFER_OVERFLOW;
     }
     
@@ -112,7 +126,7 @@ size_t cxlsb_buffer_reader_get_remaining(cxlsb_buffer_reader_t* reader) {
 }
 
 bool cxlsb_buffer_reader_has_remaining(cxlsb_buffer_reader_t* reader, size_t required) {
-    return reader->position + required <= reader->length;
+    return required <= reader->length - reader->position;
 }
 
 void cxlsb_buffer_reader_set_position(cxlsb_buffer_reader_t* reader, size_t position) {

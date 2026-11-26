@@ -1,83 +1,86 @@
 #include "rels_gen.h"
+#include "strbuf.h"
 #include <stdlib.h>
 #include <stdio.h>
 
 cxlsb_error_t cxlsb_rels_gen_root(uint8_t** out, size_t* out_length) {
-    char* buffer = (char*)malloc(1024);
-    if (buffer == NULL) {
-        return CXLSB_ERR_NO_MEMORY;
-    }
+    if (out == NULL || out_length == NULL) return CXLSB_ERR_INVALID_ARG;
     
-    int len = snprintf(buffer, 1024,
+    cxlsb_strbuf_t sb;
+    cxlsb_error_t err = cxlsb_strbuf_init(&sb, 1024);
+    if (err != CXLSB_OK) return err;
+    
+    err = cxlsb_strbuf_appendf(&sb,
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
         "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\n"
         "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.bin\"/>\n"
         "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties\" Target=\"docProps/core.xml\"/>\n"
         "<Relationship Id=\"rId3\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties\" Target=\"docProps/app.xml\"/>\n"
         "</Relationships>\n");
-    
-    if (len < 0) {
-        free(buffer);
-        return CXLSB_ERR_BUFFER_OVERFLOW;
+    if (err != CXLSB_OK) {
+        cxlsb_strbuf_dispose(&sb);
+        return err;
     }
     
-    *out = (uint8_t*)buffer;
-    *out_length = (size_t)len;
-    
-    return CXLSB_OK;
+    return cxlsb_strbuf_release(&sb, out, out_length);
 }
 
 cxlsb_error_t cxlsb_rels_gen_workbook(int sheet_count, 
                                         bool has_sst,
                                         uint8_t** out, 
                                         size_t* out_length) {
-    char* buffer = (char*)malloc(2048);
-    if (buffer == NULL) {
-        return CXLSB_ERR_NO_MEMORY;
-    }
+    if (sheet_count < 0 || out == NULL || out_length == NULL) return CXLSB_ERR_INVALID_ARG;
     
-    int pos = snprintf(buffer, 2048,
+    cxlsb_strbuf_t sb;
+    /* 每个 sheet relationship 约 150 字节，按数量预估初始容量。 */
+    size_t initial = 1024 + (size_t)sheet_count * 192;
+    cxlsb_error_t err = cxlsb_strbuf_init(&sb, initial);
+    if (err != CXLSB_OK) return err;
+    
+    err = cxlsb_strbuf_appendf(&sb,
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
         "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\n");
-    
-    if (pos < 0) {
-        free(buffer);
-        return CXLSB_ERR_BUFFER_OVERFLOW;
-    }
+    if (err != CXLSB_OK) goto fail;
     
     int rId = 1;
     
     for (int i = 1; i <= sheet_count; i++) {
-        pos += snprintf(buffer + pos, 2048 - pos,
+        err = cxlsb_strbuf_appendf(&sb,
             "<Relationship Id=\"rId%d\""
             " Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\""
             " Target=\"worksheets/sheet%d.bin\"/>\n", rId, i);
+        if (err != CXLSB_OK) goto fail;
         rId++;
     }
     
-    pos += snprintf(buffer + pos, 2048 - pos,
+    err = cxlsb_strbuf_appendf(&sb,
         "<Relationship Id=\"rId%d\""
         " Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\""
         " Target=\"styles.bin\"/>\n", rId);
+    if (err != CXLSB_OK) goto fail;
     rId++;
     
-    pos += snprintf(buffer + pos, 2048 - pos,
+    err = cxlsb_strbuf_appendf(&sb,
         "<Relationship Id=\"rId%d\""
         " Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme\""
         " Target=\"theme/theme1.xml\"/>\n", rId);
+    if (err != CXLSB_OK) goto fail;
     rId++;
     
     if (has_sst) {
-        pos += snprintf(buffer + pos, 2048 - pos,
+        err = cxlsb_strbuf_appendf(&sb,
             "<Relationship Id=\"rId%d\""
             " Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings\""
             " Target=\"sharedStrings.bin\"/>\n", rId);
+        if (err != CXLSB_OK) goto fail;
     }
     
-    pos += snprintf(buffer + pos, 2048 - pos, "</Relationships>\n");
+    err = cxlsb_strbuf_appendf(&sb, "</Relationships>\n");
+    if (err != CXLSB_OK) goto fail;
     
-    *out = (uint8_t*)buffer;
-    *out_length = (size_t)pos;
-    
-    return CXLSB_OK;
+    return cxlsb_strbuf_release(&sb, out, out_length);
+
+fail:
+    cxlsb_strbuf_dispose(&sb);
+    return err;
 }

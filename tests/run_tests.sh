@@ -20,7 +20,7 @@ LIBS="src/api/cell_data.c src/api/xlsb_reader.c src/api/xlsb_writer.c \
      src/format/limits.c \
      src/format/styles_registry.c src/format/workbook_writer.c \
      src/io/buffer_reader.c src/io/buffer_writer.c \
-     src/util/error_codes.c src/util/rels_gen.c src/util/utf16.c src/util/varint.c src/util/xml_gen.c"
+     src/util/error_codes.c src/util/rels_gen.c src/util/utf16.c src/util/varint.c src/util/xml_gen.c src/util/strbuf.c"
 ZIP_LIBS="$(pkg-config --libs libzip)"
 
 TOTAL=0

@@ -105,7 +105,7 @@ cxlsb_error_t cxlsb_writer_write_batch(cxlsb_writer_t* writer, const char* sheet
     snprintf(entry_name, sizeof(entry_name), "xl/worksheets/sheet%d.bin", writer->sheet_count + 1);
     err = cxlsb_container_add_entry(writer->container, entry_name, sheet_data, sheet_length);
     if (err != CXLSB_OK) {
-        free(sheet_data);
+        /* add_entry 失败时已接管并释放 sheet_data，调用方不得重复 free。 */
         return err;
     }
     
@@ -155,7 +155,13 @@ cxlsb_error_t cxlsb_writer_end_sheet(cxlsb_writer_t* writer) {
     char entry_name[64];
     snprintf(entry_name, sizeof(entry_name), "xl/worksheets/sheet%d.bin", writer->sheet_count + 1);
     err = cxlsb_container_add_entry(writer->container, entry_name, sheet_data, sheet_length);
-    if (err != CXLSB_OK) return err;
+    if (err != CXLSB_OK) {
+        /* sheet_data 已被 add_entry 接管；仍要复位流式状态，保证 writer 可 destroy。 */
+        free(writer->current_sheet_name);
+        writer->current_sheet_name = NULL;
+        writer->streaming_active = false;
+        return err;
+    }
     
     free(writer->current_sheet_name);
     writer->current_sheet_name = NULL;

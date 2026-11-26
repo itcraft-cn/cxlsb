@@ -1,4 +1,5 @@
 #include "xml_gen.h"
+#include "strbuf.h"
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -60,28 +61,23 @@ cxlsb_error_t cxlsb_xml_gen_theme(uint8_t** out, size_t* out_length) {
 }
 
 cxlsb_error_t cxlsb_xml_gen_app(int sheet_count, uint8_t** out, size_t* out_length) {
-    char* buffer = (char*)malloc(1024);
-    if (buffer == NULL) {
-        return CXLSB_ERR_NO_MEMORY;
-    }
+    cxlsb_strbuf_t sb;
+    cxlsb_error_t err = cxlsb_strbuf_init(&sb, 1024);
+    if (err != CXLSB_OK) return err;
     
-    int len = snprintf(buffer, 1024,
+    err = cxlsb_strbuf_appendf(&sb,
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
         "<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\">\n"
         "<Application>cxlsb</Application>\n"
         "<Sheets>%d</Sheets>\n"
         "</Properties>\n",
         sheet_count);
-    
-    if (len < 0) {
-        free(buffer);
-        return CXLSB_ERR_BUFFER_OVERFLOW;
+    if (err != CXLSB_OK) {
+        cxlsb_strbuf_dispose(&sb);
+        return err;
     }
     
-    *out = (uint8_t*)buffer;
-    *out_length = (size_t)len;
-    
-    return CXLSB_OK;
+    return cxlsb_strbuf_release(&sb, out, out_length);
 }
 
 cxlsb_error_t cxlsb_xml_gen_core(uint8_t** out, size_t* out_length) {
@@ -104,12 +100,15 @@ cxlsb_error_t cxlsb_xml_gen_content_types(int sheet_count,
                                             bool has_sst,
                                             uint8_t** out, 
                                             size_t* out_length) {
-    char* buffer = (char*)malloc(4096);
-    if (buffer == NULL) {
-        return CXLSB_ERR_NO_MEMORY;
-    }
+    if (sheet_count < 0 || out == NULL || out_length == NULL) return CXLSB_ERR_INVALID_ARG;
     
-    int pos = snprintf(buffer, 4096,
+    cxlsb_strbuf_t sb;
+    /* 每个 sheet override 约 105 字节，按数量预估初始容量，避免反复扩容。 */
+    size_t initial = 1024 + (size_t)sheet_count * 128;
+    cxlsb_error_t err = cxlsb_strbuf_init(&sb, initial);
+    if (err != CXLSB_OK) return err;
+    
+    err = cxlsb_strbuf_appendf(&sb,
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
         "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\n"
         "<Default Extension=\"bin\" ContentType=\"application/vnd.ms-excel.sheet.binary.macroEnabled.main\"/>\n"
@@ -125,28 +124,28 @@ cxlsb_error_t cxlsb_xml_gen_content_types(int sheet_count,
         " ContentType=\"application/vnd.ms-excel.styles\"/>\n"
         "<Override PartName=\"/xl/theme/theme1.xml\""
         " ContentType=\"application/vnd.openxmlformats-officedocument.theme+xml\"/>\n");
-    
-    if (pos < 0) {
-        free(buffer);
-        return CXLSB_ERR_BUFFER_OVERFLOW;
-    }
+    if (err != CXLSB_OK) goto fail;
     
     if (has_sst) {
-        pos += snprintf(buffer + pos, 4096 - pos,
+        err = cxlsb_strbuf_appendf(&sb,
             "<Override PartName=\"/xl/sharedStrings.bin\""
             " ContentType=\"application/vnd.ms-excel.sharedStrings\"/>\n");
+        if (err != CXLSB_OK) goto fail;
     }
     
     for (int i = 1; i <= sheet_count; i++) {
-        pos += snprintf(buffer + pos, 4096 - pos,
+        err = cxlsb_strbuf_appendf(&sb,
             "<Override PartName=\"/xl/worksheets/sheet%d.bin\""
             " ContentType=\"application/vnd.ms-excel.worksheet\"/>\n", i);
+        if (err != CXLSB_OK) goto fail;
     }
     
-    pos += snprintf(buffer + pos, 4096 - pos, "</Types>\n");
+    err = cxlsb_strbuf_appendf(&sb, "</Types>\n");
+    if (err != CXLSB_OK) goto fail;
     
-    *out = (uint8_t*)buffer;
-    *out_length = (size_t)pos;
-    
-    return CXLSB_OK;
+    return cxlsb_strbuf_release(&sb, out, out_length);
+
+fail:
+    cxlsb_strbuf_dispose(&sb);
+    return err;
 }

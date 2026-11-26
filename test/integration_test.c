@@ -27,7 +27,7 @@ static void test_cell_data(void) {
     cxlsb_cell_data_t text = cxlsb_cell_text("hello");
     assert(text.type == CXLSB_CELL_TEXT);
     assert(strcmp(text.value.text, "hello") == 0);
-    free((void*)text.value.text);
+    /* cxlsb_cell_text 不接管字符串所有权，调用方不应 free 字面量。 */
     
     cxlsb_cell_data_t bool_val = cxlsb_cell_bool(true);
     assert(bool_val.type == CXLSB_CELL_BOOL);

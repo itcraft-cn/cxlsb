@@ -37,7 +37,7 @@
 - **函数式 API**: 纯函数 + 回调指针，灵活易用
 - **内存安全**: 完整的 malloc NULL 检查，create/destroy 模式
 - **行列上限策略**: 16384 列 × 1048576 行，`Error` / `Cut` 可选
-- **压缩级别可调**: ZIP 压缩 0-9，默认 1（速度优先）
+- **压缩级别可调**: ZIP 压缩 0-9，默认 6（体积与速度均衡）
 
 ## 支持操作
 
@@ -224,7 +224,7 @@ typedef enum {
 cxlsb_set_overflow(CXLSB_OVERFLOW_CUT, CXLSB_OVERFLOW_ERROR);
 
 cxlsb_writer_t* writer = cxlsb_writer_create("output.xlsb");
-cxlsb_writer_set_compression_level(writer, 6);  /* 0=store，1-9=deflate；默认 1 */
+cxlsb_writer_set_compression_level(writer, 6);  /* 0=store，1-9=deflate；默认 6 */
 ```
 
 - 上限常量：`CXLSB_MAX_COLUMNS = 16384`、`CXLSB_MAX_ROWS = 1048576`

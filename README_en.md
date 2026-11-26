@@ -37,7 +37,7 @@ The rule of thumb: if the goal is to produce a sheet for people to read, or to c
 - **Functional API**: Pure functions with callback pointers for flexibility
 - **Memory Safe**: Complete malloc NULL checks, create/destroy pattern
 - **Row/Column Limit Policy**: 16384 columns × 1048576 rows, `Error` or `Cut`
-- **Configurable Compression**: ZIP level 0-9, default 1 (speed first)
+- **Configurable Compression**: ZIP level 0-9, default 6 (balanced)
 
 ## Supported Operations
 
@@ -224,7 +224,7 @@ Use `cxlsb_error_string(err)` to get human-readable error description.
 cxlsb_set_overflow(CXLSB_OVERFLOW_CUT, CXLSB_OVERFLOW_ERROR);
 
 cxlsb_writer_t* writer = cxlsb_writer_create("output.xlsb");
-cxlsb_writer_set_compression_level(writer, 6);  /* 0=store, 1-9=deflate; default 1 */
+cxlsb_writer_set_compression_level(writer, 6);  /* 0=store, 1-9=deflate; default 6 */
 ```
 
 - Limits: `CXLSB_MAX_COLUMNS = 16384`, `CXLSB_MAX_ROWS = 1048576`

@@ -165,7 +165,7 @@ int main() {
 cxlsb_set_overflow(CXLSB_OVERFLOW_CUT, CXLSB_OVERFLOW_ERROR);
 
 cxlsb_writer_t* writer = cxlsb_writer_create("output.xlsb");
-cxlsb_writer_set_compression_level(writer, 6);  /* 0=store，1-9=deflate；默认 1 */
+cxlsb_writer_set_compression_level(writer, 6);  /* 0=store，1-9=deflate；默认 6 */
 ```
 
 - 上限常量：`CXLSB_MAX_COLUMNS = 16384`、`CXLSB_MAX_ROWS = 1048576`
