@@ -7,6 +7,8 @@
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![C Standard](https://img.shields.io/badge/C-C99-green.svg)](https://en.wikipedia.org/wiki/C99)
 
+> **线程模型（重要）**：本库是**单线程库**，opaque 句柄内部不含锁。`cxlsb_writer_t` / `cxlsb_reader_t` 不可跨线程并发使用；需要并行时每线程独立 create/destroy，或由调用方加外部同步。文中性能数据均为**单线程**测量结果。
+
 ## 设计定位
 
 本库的出发点始终明确：**做高性能的数据输出（写入）**。读取最初只是为了读模板；但读一旦做了，高性能读也就顺理成章地成为同一内核的自然延伸。

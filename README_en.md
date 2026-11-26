@@ -7,6 +7,8 @@ A pure ANSI C implementation of XLSB (Excel Binary Workbook) format reader/write
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![C Standard](https://img.shields.io/badge/C-C99-green.svg)](https://en.wikipedia.org/wiki/C99)
 
+> **Threading model (important)**: this is a **single-threaded library**; opaque handles contain no locks. `cxlsb_writer_t` / `cxlsb_reader_t` must not be used concurrently across threads; create/destroy one per thread, or add external synchronization. All performance numbers are **single-threaded** measurements.
+
 ## Design Positioning
 
 This library has a fixed starting point: **high-performance data output (writing)**. Reading was originally meant only for consuming templates. But once reading was in place, high-performance reading became a natural extension of the same core.

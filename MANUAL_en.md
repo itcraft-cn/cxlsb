@@ -9,6 +9,8 @@
 
 cxlsb is a pure ANSI C (C99) XLSB (Excel Binary Workbook) reader/writer library ported from the Java jxlsb. Its fixed starting point is high-performance data output (writing); reading was initially meant only for consuming templates, and high-performance reading followed naturally once reading was complete. It uses a procedural + function-pointer style and depends only on libzip, making it embedded-friendly.
 
+> **Threading model (important)**: this is a **single-threaded library**; opaque handles contain no locks. `cxlsb_writer_t` / `cxlsb_reader_t` must not be used concurrently across threads; create/destroy one per thread, or add external synchronization. All performance numbers are **single-threaded** measurements.
+
 ## 2. Requirements
 
 | Item | Requirement |
